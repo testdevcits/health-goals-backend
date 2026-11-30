@@ -6,8 +6,8 @@ const wallet = require('./wallet.model');
 const schema = new mongoose.Schema({
   title: { type: String, required: true, trim: true, maxlength: 100 },
   description: { type: String, default: '', maxlength: 1000 },
-  metric: { type: String, enum: ['STEPS', 'WORKOUT_MINUTES', 'ACTIVE_MINUTES'], required: true },
-  targetValue: { type: Number, required: true, min: 1 },
+  metric: { type: String, enum: ['STEPS', 'DISTANCE', 'CALORIES', 'WORKOUT_MINUTES', 'ACTIVE_MINUTES'], required: true },
+  targetValue: { type: Number, required: true, min: 0.01 },
   month: { type: String, required: true, match: /^\d{4}-(0[1-9]|1[0-2])$/ },
   startsAt: { type: Date, required: true },
   endsAt: { type: Date, required: true },
@@ -29,6 +29,8 @@ const memoryChallenges = [];
 const idOf = value => String(value?._id || value?.id || value);
 const dto = row => ({
   id: idOf(row), title: row.title, description: row.description || '', metric: row.metric,
+  metricType: {STEPS:'steps',DISTANCE:'distance',CALORIES:'calories',ACTIVE_MINUTES:'active_minutes',WORKOUT_MINUTES:'workout'}[row.metric],
+  unit: {STEPS:'steps',DISTANCE:'km',CALORIES:'kcal',ACTIVE_MINUTES:'mins',WORKOUT_MINUTES:'mins'}[row.metric],
   targetValue: Number(row.targetValue), month: row.month, startsAt: row.startsAt, endsAt: row.endsAt,
   winnerMode: row.winnerMode || 'TOP_N', winnersCount: Number(row.winnersCount || 1),
   rewardDescription: row.rewardDescription || '', rewardPoints: Number(row.rewardPoints || 0),
@@ -154,7 +156,7 @@ async function communityChallengesForUser(userId, now = new Date()) {
     userChallenges(userId, now),
     community.listChallenges(userId),
   ]);
-  const metricType = { STEPS: 'steps', WORKOUT_MINUTES: 'workout', ACTIVE_MINUTES: 'active_minutes' };
+  const metricType = { STEPS: 'steps', WORKOUT_MINUTES: 'workout', ACTIVE_MINUTES: 'active_minutes', DISTANCE: 'distance', CALORIES: 'calories' };
   const managedItems = managed.map(item => ({
     ...item,
     metricType: metricType[item.metric] || String(item.metric || '').toLowerCase(),
@@ -188,7 +190,7 @@ async function progressFor(challenges, now = new Date(), focusUserId = null) {
   const health = require('./health.model');
   const start = windows.length ? new Date(Math.min(...windows.map(window => +window.start))) : now;
   const end = windows.length ? new Date(Math.min(+now, Math.max(...windows.map(window => +window.end)))) : now;
-  const metrics = [...new Set(windows.map(({ row }) => row.metric === 'STEPS' ? 'steps' : row.metric === 'WORKOUT_MINUTES' ? 'workout' : 'active_minutes'))];
+  const metrics = [...new Set(windows.map(({ row }) => ({STEPS:'steps',WORKOUT_MINUTES:'workout',ACTIVE_MINUTES:'active_minutes',DISTANCE:'distance',CALORIES:'calories'})[row.metric]))];
   const records = env.useMongoDB
     ? (trackedUserIds.length && windows.length ? await health.HealthRecord.find({ userId: { $in: trackedUserIds.map(id => mongoose.isValidObjectId(id) ? new mongoose.Types.ObjectId(id) : id) }, metricType: { $in: metrics }, recordedAt: { $gte: start, $lt: end }, deleted: { $ne: true } }).select('userId metricType value recordedAt source activityDate startTime endTime metadata deleted').lean().then(rows => rows.map(health.toHealthRecord)) : [])
     : health.healthRecords.filter(record =>
@@ -215,10 +217,11 @@ async function progressFor(challenges, now = new Date(), focusUserId = null) {
       if (!byUser.has(userId) || record.deleted || date < start || date >= end || new Date(record.recordedAt) > now || date > new Date(`${istDay(now)}T00:00:00+05:30`)) continue;
       if (row.metric === 'STEPS' && record.metricType === 'steps' && record.source === 'health_connect' && (record.metadata?.aggregation === 'daily_total' || record.metadata?.aggregationScope === 'health_connect')) byUser.set(userId, byUser.get(userId) + Number(record.value));
       if (row.metric === 'WORKOUT_MINUTES' && record.metricType === 'workout' && record.startTime && record.endTime) byUser.set(userId, byUser.get(userId) + Math.max(0, +new Date(record.endTime) - +new Date(record.startTime)) / 60000);
+      if ((row.metric === 'DISTANCE' && record.metricType === 'distance') || (row.metric === 'CALORIES' && record.metricType === 'calories')) byUser.set(userId, byUser.get(userId) + Number(record.value));
       if (row.metric === 'ACTIVE_MINUTES' && record.metricType === 'active_minutes') byUser.set(userId, byUser.get(userId) + Number(record.value));
     }
-    for (const [userId,value] of byUser) output.set(`${idOf(row)}:${userId}`, Math.round(value));
-    const ranking = people.map(userId => { const user = usersById.get(userId); return { id: userId, userId, name: user?.name || 'Member', profileImageUrl: user?.profileImageUrl || user?.profile_image_url || '', value: Math.round(byUser.get(userId) || 0) }; }).sort((a,b)=>b.value-a.value||a.id.localeCompare(b.id));
+    for (const [userId,value] of byUser) output.set(`${idOf(row)}:${userId}`, Math.round(value*100)/100);
+    const ranking = people.map(userId => { const user = usersById.get(userId); return { id: userId, userId, name: user?.name || 'Member', profileImageUrl: user?.profileImageUrl || user?.profile_image_url || '', value: Math.round((byUser.get(userId) || 0)*100)/100 }; }).sort((a,b)=>b.value-a.value||a.id.localeCompare(b.id));
     let rank = 0, previous = null;
     const ranked = ranking.map((item,index)=>{ if(item.value!==previous)rank=index+1; previous=item.value; return {...item,rank,progress:Math.min(100,item.value/Number(row.targetValue)*100),achieved:item.value>=Number(row.targetValue)}; });
     output.set(`${idOf(row)}:leaderboard`, ranked);
@@ -243,7 +246,7 @@ async function finalizeDue(now = new Date(), notify = async () => {}) {
       const saved = await Challenge.findOneAndUpdate({ _id: row._id, finalizedAt: null }, { $set: { status: 'ENDED', results, finalizedAt: now } }, { new: true });
       if (!saved) continue;
     } else Object.assign(row, { status:'ENDED', results, finalizedAt:now });
-    for (const item of results) await notify(item.userId, { type:'CHALLENGE_RESULT', title: winners.has(item.userId) ? `You won ${row.title}!` : `${row.title} results are ready`, body: winners.has(item.userId) ? `You ranked #${item.rank} with ${item.value.toLocaleString()} ${row.metric.toLowerCase().replaceAll('_',' ')}.` : `Final rank #${item.rank} · ${item.value.toLocaleString()} recorded.`, data:{challengeId:idOf(row)}, key:`challenge:${idOf(row)}:result:${item.userId}` });
+    for (const item of results) await notify(item.userId, { type:'CHALLENGE_RESULT', title: winners.has(item.userId) ? `You won ${row.title}!` : `${row.title} results are ready`, body: winners.has(item.userId) ? `You ranked #${item.rank} with ${item.value.toLocaleString()} ${dto(row).unit}.` : `Final rank #${item.rank} · ${item.value.toLocaleString()} recorded.`, data:{challengeId:idOf(row)}, key:`challenge:${idOf(row)}:result:${item.userId}` });
     finalized++;
   }
   return { finalized };
