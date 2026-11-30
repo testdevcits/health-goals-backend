@@ -5,6 +5,8 @@ const { dayKey } = require('./daily-rules');
 const { TOTAL_METRICS, sampleWeight, mongoSampleWeight } = require('./health-metrics');
 async function chart(userId, params = {}) {
   const { query } = buildQuery('records', { ...params, userId, q: '' });
+  const start = await require('./account-activity.service').activityStart(userId);
+  if (start) query.recordedAt = { ...query.recordedAt, $gte: new Date(Math.max(+start, +(query.recordedAt?.$gte || start))) };
   if (env.useMongoDB) {
     query.userId = new (require('mongoose').Types.ObjectId)(userId);
     return { items: await health.HealthRecord.aggregate([

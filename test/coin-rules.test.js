@@ -9,7 +9,9 @@ const users=require('../src/models/user.model');
 const wallet=require('../src/models/wallet.model');
 const fields=()=>Object.fromEntries(rules.fields.map(key=>[key,RULES[key]]));
 const now=new Date('2020-01-02T10:00:00Z');
-test('append-only rule versions preserve old days, snapshots, late syncs and wallet credits',async()=>{
+test('append-only rule versions preserve old days, snapshots, late syncs and wallet credits',async t=>{
+ const lookup=users.findUserById;
+ t.mock.method(users,'findUserById',async id=>{const user=await lookup(id);return user?{...user,createdAt:'2019-01-01T00:00:00Z'}:null;});
  const user=await users.createUser({name:'Coin test',email:'coin-rules@example.test',passwordHash:'test'});
  const steps=(day,id,value)=>({metricType:'steps',value,unit:'count',source:'health_connect',sourceRecordId:id,recordedAt:`${day}T07:00:00+05:30`,startTime:`${day}T07:00:00+05:30`,endTime:`${day}T08:00:00+05:30`,dataOrigin:'test.phone',recordingMethod:'automatic'});
  await health.createRecord(user.id,steps('2020-01-02','old',4000));

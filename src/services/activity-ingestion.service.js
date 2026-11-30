@@ -67,6 +67,9 @@ function isLegacyStepSnapshot(payload,day){
 }
 async function ingest(userId,payload,existingSession=null,options={}){
  const extra=extraFields(payload);
+ const accountActivity=require('./account-activity.service');
+ const accountStart=Object.hasOwn(options,'accountStart')?options.accountStart:await accountActivity.activityStart(userId);
+ accountActivity.assertActivityStart(payload,accountStart);
  const run=async session=>{
   const existing=Object.hasOwn(options,'existingRecord')?options.existingRecord:env.useMongoDB?await health.HealthRecord.findOne({userId,source:payload.source,sourceRecordId:payload.sourceRecordId}).session(session):await health.findBySourceRecord(userId,payload.source,payload.sourceRecordId);
   if(existing)assertSourceIdentity(existing,payload,extra);

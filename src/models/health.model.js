@@ -187,7 +187,8 @@ const pruneHealthConnectRecords = async (userId, before, protectedActivityDates 
 };
 
 const getHealthRecordsByUserId = async (userId, filters = {}) => {
-  const from = filters.from ? new Date(filters.from) : null;
+  const accountStart = await require('../services/account-activity.service').activityStart(userId);
+  const from = filters.from ? new Date(Math.max(+new Date(filters.from), +(accountStart || 0))) : accountStart;
   const to = filters.to ? new Date(filters.to) : null;
   if (!env.useMongoDB) {
     return healthRecords
@@ -217,7 +218,8 @@ const getHealthRecordsByUserId = async (userId, filters = {}) => {
 };
 
 const getDailyHealthHistory = async (userId, { metricType, from, to }) => {
-  const start = new Date(from), end = new Date(to);
+  const accountStart = await require('../services/account-activity.service').activityStart(userId);
+  const start = new Date(Math.max(+new Date(from), +(accountStart || 0))), end = new Date(to);
   const isTotal = require('../services/health-metrics').TOTAL_METRICS.includes(metricType);
   if (!env.useMongoDB) {
     const groups = new Map();
@@ -239,15 +241,16 @@ const getDailyHealthHistory = async (userId, { metricType, from, to }) => {
 };
 
 const getSummaryByUserId = async (userId) => {
+  const start = await require('../services/account-activity.service').activityStart(userId);
   let groups;
   if (env.useMongoDB) {
     groups = await HealthRecord.aggregate([
-      { $match: { userId: new mongoose.Types.ObjectId(userId), deleted: { $ne: true } } },
+      { $match: { userId: new mongoose.Types.ObjectId(userId), deleted: { $ne: true }, ...(start ? { recordedAt: { $gte: start } } : {}) } },
       { $group: { _id: { metric: '$metricType', component: { $ifNull: ['$metadata.component', null] } }, total: { $sum: '$value' }, weightedTotal: { $sum: { $multiply: ['$value', mongoSampleWeight] } }, sampleCount: { $sum: mongoSampleWeight } } },
     ]).option({ maxTimeMS: 10000 });
   } else {
     const map = new Map();
-    for (const row of healthRecords.filter(record => record.user_id === userId && !record.deleted).map(toHealthRecord)) {
+    for (const row of healthRecords.filter(record => record.user_id === userId && !record.deleted && (!start || new Date(record.recorded_at) >= start)).map(toHealthRecord)) {
       const key = JSON.stringify([row.metricType, row.metadata.component || null]);
       const group = map.get(key) || { _id: { metric: row.metricType, component: row.metadata.component || null }, total: 0, weightedTotal: 0, sampleCount: 0 };
       group.total += row.value; group.weightedTotal += row.value * sampleWeight(row); group.sampleCount += sampleWeight(row); map.set(key, group);
@@ -261,16 +264,17 @@ const getSummaryByUserId = async (userId) => {
 };
 
 const getDashboardByUserId = async (userId) => {
+  const start = await require('../services/account-activity.service').activityStart(userId);
   let rows;
   if (env.useMongoDB) {
     rows = await HealthRecord.aggregate([
-      { $match: { userId: new mongoose.Types.ObjectId(userId), deleted: { $ne: true } } },
+      { $match: { userId: new mongoose.Types.ObjectId(userId), deleted: { $ne: true }, ...(start ? { recordedAt: { $gte: start } } : {}) } },
       { $sort: { metricType: 1, recordedAt: -1, _id: -1 } },
       { $group: { _id: { metric: '$metricType', component: { $ifNull: ['$metadata.component', null] } }, record: { $first: '$$ROOT' }, totalRecords: { $sum: 1 }, latestRecordedAt: { $max: '$recordedAt' } } },
     ]).option({ maxTimeMS: 10000 });
   } else {
     const groups = new Map();
-    for (const row of healthRecords.filter(record => record.user_id === userId && !record.deleted).map(toHealthRecord)) {
+    for (const row of healthRecords.filter(record => record.user_id === userId && !record.deleted && (!start || new Date(record.recorded_at) >= start)).map(toHealthRecord)) {
       const component = row.metadata.component || null, key = JSON.stringify([row.metricType, component]);
       const group = groups.get(key) || { _id: { metric: row.metricType, component }, record: row, totalRecords: 0, latestRecordedAt: row.recordedAt };
       group.totalRecords++;

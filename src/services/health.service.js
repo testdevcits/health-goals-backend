@@ -129,10 +129,13 @@ const syncRecords = async (userId, payload, requestId = null) => {
 
   const deviceIds = new Set();
   const identities = new Set();
+  const accountActivity = require('./account-activity.service');
+  const accountStart = await accountActivity.activityStart(userId);
   for (const [index, recordPayload] of payload.records.entries()) {
     try {
       validateHealthRecord(recordPayload);
       ingestion.extraFields(recordPayload);
+      accountActivity.assertActivityStart(recordPayload, accountStart);
       const identity = JSON.stringify([recordPayload.source, recordPayload.sourceRecordId]);
       if (identities.has(identity)) throw new AppError('Duplicate source record identity in batch', 400);
       identities.add(identity);
@@ -181,6 +184,7 @@ const syncRecords = async (userId, payload, requestId = null) => {
         const result = await ingestion.ingest(userId, recordPayload, session, {
           existingRecord: existing.get(JSON.stringify([recordPayload.source, recordPayload.sourceRecordId])) || null,
           enqueue: false,
+          accountStart,
         });
         results.push(result);
         if (!result.duplicate && REWARD_METRICS.has(recordPayload.metricType)) affectedDays.add(dayKey(recordPayload.startTime || recordPayload.recordedAt));

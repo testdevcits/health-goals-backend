@@ -80,7 +80,9 @@ async function patchStatus(id,status,token){
  const res=await fetch(`${base}/admin/users/${id}/status`,{method:'PATCH',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({status})});
  return {status:res.status,...await res.json()};
 }
-test('coin rule and activity admin APIs enforce access, versions, validation and retry-safe entries',async()=>{
+test('coin rule and activity admin APIs enforce access, versions, validation and retry-safe entries',async t=>{
+ const lookup=users.findUserById;
+ t.mock.method(users,'findUserById',async id=>{const user=await lookup(id);return user?{...user,createdAt:'2019-01-01T00:00:00Z'}:null;});
  const {RULES}=require('../src/services/daily-rules');
  const ruleService=require('../src/services/coin-rules.service');
  const fields=Object.fromEntries(ruleService.fields.map(key=>[key,RULES[key]]));

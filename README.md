@@ -104,9 +104,15 @@ After reviewing the dry-run output, execute the cleanup by confirming the exact 
 npm run db:seed:clean -- --execute --confirm-db=YOUR_DATABASE_NAME
 ```
 
+The preview explicitly reports that wallet history has not been deleted. Execution verifies that all cleared collections remain empty before reporting success; it fails with the remaining collection counts if sync, settlement, or another seed recreates records during cleanup.
+
+If the database has no admin account, explicitly allow cleanup with `npm run db:seed:clean -- --execute --confirm-db=YOUR_DATABASE_NAME --allow-no-admin`. In that case all users are deleted along with app data. Without this flag, cleanup refuses to proceed when no admin matches.
+
 This preserves users with `ADMIN` or `SUB_ADMIN` roles and addresses in `ADMIN_EMAILS`; it deletes other users and clears every other non-system collection, including wallets and points-ledger transactions (`GET /wallet` and `/activity/transactions`), daily activity/settlement records, reward offers, redemptions, and imported voucher codes. A later Health Connect sync or daily settlement run can create new activity, wallet, and transaction data again. Pause sync/settlement processing while cleaning if the deployed app must stay empty. The script only affects the MongoDB database named by this backend's `MONGODB_URI`; to clear data served by the deployed Vercel API, run it in an environment configured for that same database. It refuses to run if no admin account matches. Production also requires `--allow-production`. This is destructive and has no automatic rollback.
 
 ## API Endpoints
+
+Activity dates use the account registration day in Asia/Kolkata as their earliest allowed day. Health sync (including daily steps) rejects earlier activity before writing the batch, with `earliestActivityDate` in error details. Clients should clamp their Health Connect read window to this day. Charts, health history, records, summaries and dashboards exclude earlier stored records; queued pre-registration settlements cannot earn new points. Existing ledger credits are retained for reconciliation. Registration-day daily totals are accepted even when their midnight timestamp precedes the exact registration time.
 
 For Android request payloads, response examples, authentication/OTP, Health Connect sync, daily points, wallet, rewards, devices, and community, see the [Android API and Flow Guide](../android/docs/ANDROID_API_AND_FLOW.md). The concise endpoint catalog is in [API_LIST.md](API_LIST.md).
 

@@ -31,7 +31,7 @@ async function settle(job,now=new Date()) {
   const user=env.useMongoDB?await users.User.findById(row.userId).session(session).lean():await users.findUserById(row.userId);
   if(!user||user.status!=='ACTIVE')throw new Error('User unavailable or suspended');
   const records=env.useMongoDB?await health.HealthRecord.find({userId:row.userId,activityDate:row.day,deleted:{$ne:true}}).select('metricType value source startTime endTime dataOrigin recordingMethod activityType').session(session).lean():health.healthRecords.filter(r=>r.user_id===row.userId&&r.activityDate===row.day&&!r.deleted).map(health.toHealthRecord);
-  const totals=calculate(records,row.rules);
+  const totals=calculate(user.createdAt&&row.day<dayKey(user.createdAt)?[]:records,row.rules);
   // Upward-only credits preserve spent coins when source data is corrected down.
   // Keep the corrected entitlement and original ledger visible for reconciliation.
   const delta=Math.max(0,totals.entitledCoins-row.creditedCoins);

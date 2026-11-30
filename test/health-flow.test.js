@@ -33,8 +33,8 @@ test('vital batches do not enqueue unrelated daily reward jobs',async()=>{
 });
 test('all-record pagination and summary cover more than 100 rows',async()=>{
  for(let i=0;i<125;i++)health.healthRecords.push({id:`pagination-${String(i).padStart(3,'0')}`,user_id:'page-user',metric_type:'distance',value:2,unit:'km',recorded_at:`${day}T01:00:00Z`});
- const one=await service.getRecordsPage('page-user',{userId:'flow-other',limit:'100'});
- const two=await service.getRecordsPage('page-user',{page:'2',limit:'100'});
+ const one=await service.getRecordsPage('page-user',{userId:'flow-other',limit:'100',from:day});
+ const two=await service.getRecordsPage('page-user',{page:'2',limit:'100',from:day});
  assert.equal(one.records.length,100);assert.equal(one.nextPage,2);assert.equal(two.records.length,25);assert.equal(two.hasMore,false);
  assert.equal(new Set([...one.records,...two.records].map(row=>row.id)).size,125);
  assert.equal((await service.getSummary('page-user')).distance,250);
