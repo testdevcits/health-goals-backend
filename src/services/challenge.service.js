@@ -11,7 +11,10 @@ function validate(input, partial=false){
  const out={};for(const key of allowed)if(body[key]!==undefined)out[key]=body[key];
  if(!partial||out.title!==undefined){if(typeof out.title!=='string'||out.title.trim().length<3||out.title.trim().length>100)throw new AppError('Challenge title must be 3 to 100 characters',400);out.title=out.title.trim();}
  if(!partial||out.description!==undefined){out.description=String(out.description||'').trim();if(out.description.length>1000)throw new AppError('Description must be 1000 characters or fewer',400);}
- if(!partial||out.metric!==undefined){out.metric=typeof out.metric==='string'?out.metric.toUpperCase():out.metric;if(!['STEPS','DISTANCE','CALORIES','WORKOUT_MINUTES','ACTIVE_MINUTES'].includes(out.metric))throw new AppError('Choose steps, distance, calories, or active minutes',400);}
+ if(!partial||out.metric!==undefined){
+  out.metric=typeof out.metric==='string'?out.metric.trim().toUpperCase():out.metric;
+  if(!Object.hasOwn(metricLabels,out.metric))throw new AppError('Choose Total Steps (steps), Distance (km), Calories Burned (kcal), or Active Minutes (mins)',400,{supportedMetrics:['STEPS','DISTANCE','CALORIES','ACTIVE_MINUTES']});
+ }
  if(!partial||out.targetValue!==undefined){out.targetValue=Number(out.targetValue);if(!Number.isFinite(out.targetValue)||out.targetValue<=0||out.targetValue>100000000)throw new AppError('Target must be a positive number up to 100000000',400);}
  if(!partial||out.month!==undefined){if(typeof out.month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(out.month))throw new AppError('Choose a valid month in YYYY-MM format',400);}
  if(out.month){const start=new Date(`${out.month}-01T00:00:00+05:30`);const [year,month]=out.month.split('-').map(Number);const end=new Date(Date.UTC(year,month-1+1,1)-330*60000);if(!Number.isFinite(+start)||!Number.isFinite(+end)||end<=start)throw new AppError('Invalid challenge month',400);out.startsAt=start;out.endsAt=end;}

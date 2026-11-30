@@ -29,6 +29,8 @@ test('challenge metrics validate, retain units and calculate rankings without ro
  await model.finalizeDue(new Date('2026-12-01T00:00:00Z'));
  assert.equal((await require('../src/models/wallet.model').findWallet('metric-user')).availablePoints,12);
  assert.equal(service.validate({metric:'distance',targetValue:0.25},true).targetValue,0.25);
+ assert.equal(service.validate({metric:' distance '},true).metric,'DISTANCE');
+ assert.throws(()=>service.validate({metric:'invalid'},true),error=>error.message.includes('Distance (km)')&&error.details.supportedMetrics.includes('DISTANCE'));
  assert.throws(()=>service.validate({metric:'unknown'},true));
  assert.throws(()=>service.validate({targetValue:0},true));
 });
