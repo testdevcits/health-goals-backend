@@ -42,6 +42,7 @@ router.use((req,res,next)=>{
   next();
 });
 const coinRules=require('../services/coin-rules.service');
+router.use('/discover',require('./discover.routes').admin);
 const rewardRules=require('../services/reward-rule.service');
 const profileQuestions=require('../models/profile-question.model');
 function validateProfileQuestion(body, partial=false){

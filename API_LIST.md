@@ -311,3 +311,132 @@ Source: current backend route/controller/service implementation. The versioned A
 - Admin: `GET /api/v1/admin/partner-coupons` lists submissions and `PATCH /api/v1/admin/partner-coupons/:id` with `{ "status": "APPROVED" | "REJECTED" }` records review.
 
 Partner keys are stored as SHA-256 hashes; coupon codes are encrypted using `VOUCHER_ENCRYPTION_KEY`. Keep that secret stable and configure it in each backend environment. Test submissions remain marked `test`; approving a submission does not automatically publish it as a user reward. Select the approved partner in Rewards and manage redemption inventory there.
+
+## Discover module
+
+Base: `/api/v1`. All endpoints require the existing OTP-verified bearer token. Admin endpoints use the existing full-admin policy (`ADMIN` role or configured `ADMIN_EMAILS`); regular users and sub-admins cannot manage Discover. Discover clubs use their own collections and never change `/community/groups` memberships.
+
+### Mobile routes
+
+| Method | Route | Behavior |
+|---|---|---|
+| GET | `/discover/home?city=Delhi&goal=general_fitness` | `{ programs, publicGroups, quickHabits }`, up to 10 of each |
+| GET | `/discover/programs?level=Beginner&goalTag=general_fitness&page=1&limit=20` | Published programs and per-user enrollment |
+| GET | `/discover/programs/:id` | Program details, enrollment and daily task statuses |
+| POST | `/discover/programs/:id/start` | `{ "startDate": "YYYY-MM-DD" }` or `{}`; 201 first enrollment, 200 on retry |
+| POST | `/discover/programs/:id/days/:dayNumber/complete` | Verify activity, complete day and award bonus atomically |
+| GET | `/discover/habits` | Active habits with `completedToday` |
+| POST | `/discover/habits/:id/complete` | At most one completion/reward per user, habit and IST date |
+| GET | `/discover/clubs?category=city&city=Delhi&goalTag=walking&q=walkers&page=1&limit=20` | Active public clubs, membership and rolling seven-day steps average per member |
+| POST | `/discover/clubs/:id/join` | `{}`; idempotent join with atomic capacity enforcement |
+| POST | `/discover/clubs/:id/leave` | `{}`; idempotent leave, also allowed for archived/suspended clubs |
+
+List responses consistently use `data: { items: [...], pagination: { page, limit, total, hasMore } }`. Page starts at 1; limit defaults to 20 and cannot exceed 100. Archived entities are excluded. Club detail rows include `imageUrl` when set, `memberCount`, `isJoined`, `isFeatured`, and `weeklyStepsAvg`.
+
+### Admin routes
+
+| Method | Route | Behavior |
+|---|---|---|
+| GET / POST | `/admin/discover/programs` | Paginated inventory / create program |
+| PATCH / DELETE | `/admin/discover/programs/:id` | Edit or publish/unpublish / soft archive |
+| PUT | `/admin/discover/programs/:id/days` | Replace tasks with `{ "days": [...] }` |
+| GET / POST | `/admin/discover/habits` | Paginated inventory / create habit |
+| PATCH / DELETE | `/admin/discover/habits/:id` | Edit / soft archive |
+| GET / POST | `/admin/discover/clubs` | Paginated inventory / create official club |
+| PATCH / DELETE | `/admin/discover/clubs/:id` | Edit, feature, activate or suspend / soft archive |
+| GET | `/admin/discover/analytics` | Enrollments, habit completions today, club join events over 7 days, lifetime bonus coins and caps |
+| GET / PATCH | `/admin/discover/settings` | Read / change `dailyUserCap` and `dailyGlobalCap` |
+
+Program list supports `status=all|published|draft`, level, goalTag and pagination; inventory includes `enrollmentsCount`, `totalEnrollments`, `activeEnrollments`, `completionRate` (0–100), and `coinsDistributed`. Habit inventory includes `completionsToday`. Admin changes are audited in persistent MongoDB mode. Deletes retain enrollment, completion, membership, analytics and wallet history.
+
+### Create program
+
+```json
+{
+  "slug": "two-day-walking",
+  "emoji": "🚶",
+  "title": "Two-Day Walking Starter",
+  "subtitle": "Build consistency",
+  "description": "A short walking program",
+  "buttonText": "Start Program",
+  "color": "#10B981",
+  "durationDays": 2,
+  "dailyMinutes": 20,
+  "dailyLabel": "20m",
+  "level": "Beginner",
+  "goalTag": "general_fitness",
+  "included": ["Daily targets", "Verified activity"],
+  "isPublished": true,
+  "sortOrder": 1,
+  "days": [
+    { "dayNumber": 1, "title": "Walk 5,000 steps", "verificationType": "health_connect", "metricType": "steps", "targetValue": 5000, "unit": "steps", "rewardCoins": 15 },
+    { "dayNumber": 2, "title": "Walk 6,000 steps", "verificationType": "health_connect", "metricType": "steps", "targetValue": 6000, "unit": "steps", "rewardCoins": 20 }
+  ]
+}
+```
+
+Duration is 1–90 days. Drafts can have an incomplete task list; days must be unique and consecutive from 1. Publishing requires exactly `durationDays` tasks. `rewardCoinsTotal` is derived from tasks. Levels: `Easy`, `Beginner`, `Intermediate`, `All levels`. Slugs are unique and retained after archive. Create returns the entity directly in `data`, including `id` and `totalEnrollments: 0`.
+
+Enrollment snapshots task targets, rewards and duration. Later admin edits apply to new enrollments; existing enrollments retain their snapshot. Enrollment can start only today in Asia/Kolkata. Day N is scheduled for start date + N − 1; only the scheduled task for today is available. Completed tasks remain `COMPLETED`, future/missed tasks are `LOCKED`. Missed days cannot be backdated. `currentDay` follows elapsed calendar days; `completedDays` counts actual completions. Program completion requires all snapshot tasks completed. Archiving/unpublishing stops new enrollment and new completions; previously successful completion retries remain idempotent.
+
+### Create quick habit
+
+```json
+{
+  "emoji": "💧",
+  "title": "Daily Hydration",
+  "subtitle": "Drink water throughout the day",
+  "tag": "Daily",
+  "durationMinutes": 5,
+  "verificationType": "manual_check",
+  "metricType": "hydration_liters",
+  "targetValue": 2.5,
+  "unit": "liters",
+  "rewardCoins": 10,
+  "goalTags": ["general_fitness"],
+  "isActive": true,
+  "sortOrder": 1
+}
+```
+
+Verification types: `health_connect`, `health_connect_workout`, `manual_check`. Task/habit metrics and Discover units: `steps → steps`, `active_minutes → minutes`, `distance → km`, `workout → minutes`, `sleep → minutes`, `hydration_liters → liters`. Incoming `count`, `min`, `mins` aliases normalize to Discover units. Existing health storage units remain unchanged. Hydration is manual-only and does not add a new `/health/sync` metric. Manual checks are self-attestation, not sensor verification. `health_connect_workout` checks workout interval minutes and supports only workout/active_minutes tasks.
+
+### Create club
+
+```json
+{
+  "name": "Delhi Morning Walkers",
+  "description": "Daily walking accountability",
+  "category": "city",
+  "city": "Delhi",
+  "goalTag": "walking",
+  "imageUrl": "https://example.com/walkers.png",
+  "isFeatured": true,
+  "maxMembers": 500,
+  "isActive": true,
+  "status": "ACTIVE"
+}
+```
+
+Categories: `city` (city required), `goal`. Status: `ACTIVE`, `SUSPENDED`. Capacity is 1–100,000 and cannot be reduced below current membership. Joins, leaves and capacity changes serialize through the club document. Repeating a join does not increment count or create another join analytics event.
+
+### Complete a day or habit
+
+```json
+{
+  "activityDate": "YYYY-MM-DD",
+  "source": "health_connect",
+  "observedValue": 6000,
+  "unit": "steps",
+  "healthRecordIds": ["SYNCED_RECORD_ID"],
+  "idempotencyKey": "mobile-generated-retry-key"
+}
+```
+
+Use today's IST date, on/after account registration. Sync records through `/health/sync` first. Backend ignores `observedValue` as evidence and totals this user's live, nondeleted Health Connect records for the task metric/date. Optional nonempty `healthRecordIds` constrain the evidence and every supplied record must match. Cross-user, wrong metric/date or deleted IDs are rejected. A workout verification uses synced interval duration. No health evidence is required for a `manual_check` task; `source: "manual_check"` is accepted.
+
+Wallet credits use the existing `type: "BONUS"` and `referenceType: "DISCOVER_PROGRAM" | "DISCOVER_HABIT"`, visible through `/wallet` and `/activity/transactions`. The server derives ledger idempotency keys from user/entity/day, so changing a client key cannot mint another award. Successful retries return `duplicate: true`, `coinsCredited: 0`, and current wallet balance. These bonuses are separate from the existing midnight activity settlement.
+
+Defaults: **200 Discover bonus coins per user per IST day**, **100,000 globally per IST day**. Set either cap to 0 to block positive awards at that scope. Completion, enrollment progression, budget reservation and wallet credit commit together in one MongoDB transaction. Hitting a cap returns 409 and leaves the task uncompleted; it can be retried after a cap increase. MongoDB Atlas/replica set is required as with existing wallet settlement. Completions below a new cap are not reversed. Zero-coin tasks can still complete.
+
+MongoDB creates the `discover_*` collections/indexes during normal backend startup. Existing database cleanup includes Discover collections; no data is seeded or erased by deployment. Run `npm test` for API coverage. To run transaction/rollback integration tests, set `DISCOVER_TEST_MONGO_URI` to an explicitly designated test replica set. The test allocates and removes its own random `discover_test_*` database, independently of the URI's database path.

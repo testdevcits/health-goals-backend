@@ -9,6 +9,7 @@ const successResponse = (res, statusCode, message, data = null) => {
 const errorResponse = (res, statusCode, message, details = null) => {
   return res.status(statusCode).json({
     success: false,
+    message,
     error: {
       code: details && details.code ? details.code : 'API_ERROR',
       message,

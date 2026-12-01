@@ -14,6 +14,7 @@ for (const modulePath of [
   '../src/models/device.model',
   '../src/models/daily-activity.model',
   '../src/models/wallet.model',
+  '../src/models/discover.model',
   '../src/models/task.model',
   '../src/models/reward.model',
   '../src/models/community.model',
