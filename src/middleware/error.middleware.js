@@ -14,6 +14,10 @@ const notFoundHandler = (req, res, next) => {
 };
 
 const errorHandler = (err, req, res, next) => {
+  const feedRequest = /^\/api\/v1\/community\/(?:feed(?:[/?]|$)|groups\/[^/?]+\/(?:feed|posts)(?:[/?]|$))/.test(req.originalUrl || '');
+  if (feedRequest && ['entity.too.large', 'entity.parse.failed'].includes(err.type)) {
+    return errorResponse(res, 400, err.type === 'entity.too.large' ? 'Feed payload exceeds the 7 MiB JSON limit' : 'Invalid JSON payload', { code: 'VALIDATION_ERROR' });
+  }
   const statusCode = err.statusCode || 500;
   const message = err.isOperational ? err.message : 'Internal server error';
   const details = err.details || null;

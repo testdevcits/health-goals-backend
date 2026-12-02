@@ -4,11 +4,18 @@ const { AppError } = require('../middleware/error.middleware');
 const { successResponse } = require('../utils/response');
 const community = require('../models/community.model');
 const { performance } = require('node:perf_hooks');
-router.use(authenticate);
+router.use((req,res,next)=>authenticate(req,res,error=>{if(error?.statusCode===401)error.details={...error.details,code:'UNAUTHENTICATED'};next(error);}));
+const feed=require('../services/community-feed.service');
+const {communityPostLimiter}=require('../middleware/rate-limit.middleware');
 function text(value, field, min, max, optional=false){if(optional&&(value===undefined||value===null))return '';if(typeof value!=='string'||value.trim().length<min||value.trim().length>max)throw new AppError(`${field} must be ${min}-${max} characters`,400);return value.trim();}
 router.get('/users/search',async(req,res,next)=>{try{const q=text(req.query.q,'q',2,80);const users=require('../models/user.model');let matches;if(require('../config/env').useMongoDB){const escaped=q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');matches=await users.User.find({status:'ACTIVE',role:'USER',$or:[{publicId:{$regex:escaped,$options:'i'}},{name:{$regex:escaped,$options:'i'}}]}).select('name publicId profileImageUrl').sort({name:1}).limit(10).lean();matches=matches.map(user=>({id:String(user._id),name:user.name,publicId:user.publicId,profileImageUrl:user.profileImageUrl||null}));}else matches=(await users.listUsers()).filter(user=>user.status==='ACTIVE'&&user.role!=='ADMIN'&&`${user.name} ${user.publicId}`.toLowerCase().includes(q.toLowerCase())).slice(0,10).map(user=>({id:user.id,name:user.name,publicId:user.publicId,profileImageUrl:user.profileImageUrl||null}));successResponse(res,200,'Active users found',{users:matches});}catch(e){next(e);}});
 router.get('/groups',async(req,res,next)=>{try{successResponse(res,200,'Groups fetched',{groups:await community.listGroups(req.user.id)});}catch(e){next(e);}});
-router.get('/feed',async(req,res,next)=>{try{successResponse(res,200,'Community feed fetched',{posts:await community.listFeed(req.user.id)});}catch(e){next(e);}});
+router.get('/feed',async(req,res,next)=>{try{successResponse(res,200,'Community feed fetched',await feed.list(req.user.id,req.query));}catch(e){next(e);}});
+router.post('/feed',communityPostLimiter,async(req,res,next)=>{try{successResponse(res,201,'Feed post created',{post:await feed.create(req.user.id,req.body)});}catch(e){next(e);}});
+for(const suffix of ['feed','posts']){
+ router.get(`/groups/:id/${suffix}`,async(req,res,next)=>{try{successResponse(res,200,'Group feed fetched',await feed.list(req.user.id,req.query,req.params.id));}catch(e){next(e);}});
+ router.post(`/groups/:id/${suffix}`,communityPostLimiter,async(req,res,next)=>{try{successResponse(res,201,'Feed post created',{post:await feed.create(req.user.id,req.body,req.params.id)});}catch(e){next(e);}});
+}
 router.get('/groups/discover',async(req,res,next)=>{try{successResponse(res,200,'Public groups fetched',{groups:await community.listGroups(req.user.id,true)});}catch(e){next(e);}});
 router.get('/groups/leaderboard',async(req,res,next)=>{try{successResponse(res,200,'Public group daily leaderboard',await community.groupRankings(req.query.day));}catch(e){next(e);}});
 router.post('/groups',async(req,res,next)=>{try{const name=text(req.body?.name,'name',3,50);const description=text(req.body?.description||'','description',0,300,true);const emoji=text(req.body?.emoji||'🏃','emoji',1,8);const group=await community.createGroup(req.user.id,{name,description,emoji,private:Boolean(req.body?.private)});successResponse(res,201,'Group created',{group});}catch(e){next(e);}});

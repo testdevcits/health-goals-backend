@@ -115,10 +115,7 @@ async function userChallenges(userId, now = new Date()) {
     const userObjectId = new mongoose.Types.ObjectId(userId);
     rows = await Challenge.aggregate([
       { $match: {
-      $or: [
-        { status: 'PUBLISHED', endsAt: { $gt: now } },
-        { 'participants.userId': userObjectId, status: { $in: ['PUBLISHED', 'PAUSED', 'ENDED'] } },
-      ],
+      status: { $in: ['PUBLISHED', 'PAUSED', 'ENDED'] },
       } },
       { $addFields: {
         participantCount: { $size: { $ifNull: ['$participants', []] } },
@@ -136,9 +133,7 @@ async function userChallenges(userId, now = new Date()) {
     ]);
   } else {
     rows = memoryChallenges.filter(row =>
-      (row.status === 'PUBLISHED' && new Date(row.endsAt) > now) ||
-      (['PUBLISHED', 'PAUSED', 'ENDED'].includes(row.status) &&
-       (row.participants || []).some(item => idOf(item.userId?._id || item.userId) === String(userId))),
+      ['PUBLISHED', 'PAUSED', 'ENDED'].includes(row.status),
     );
   }
   const visible = rows;
@@ -179,7 +174,7 @@ async function getUserChallenge(id,userId,now=new Date()){
  const row=await find(id);if(!row)return null;
  const joined=(row.participants||[]).some(item=>idOf(item.userId)===String(userId));
  const joinable=row.status==='PUBLISHED'&&now>=new Date(row.startsAt)&&now<new Date(row.endsAt);
- if(!joined&&!joinable)return null;
+ if(!['PUBLISHED','PAUSED','ENDED'].includes(row.status))return null;
  const progress=await progressFor([row],now),base=dto(row),currentValue=joined?(progress.get(`${base.id}:${userId}`)||0):0;
  return {...base,joined,joinable:!joined&&joinable,currentValue,progress:Math.min(100,Math.round(currentValue/base.targetValue*100)),leaderboard:joined?(row.finalizedAt?base.results:(progress.get(`${base.id}:leaderboard`)||[])):[]};
 }

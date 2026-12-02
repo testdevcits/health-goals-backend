@@ -440,3 +440,93 @@ Wallet credits use the existing `type: "BONUS"` and `referenceType: "DISCOVER_PR
 Defaults: **200 Discover bonus coins per user per IST day**, **100,000 globally per IST day**. Set either cap to 0 to block positive awards at that scope. Completion, enrollment progression, budget reservation and wallet credit commit together in one MongoDB transaction. Hitting a cap returns 409 and leaves the task uncompleted; it can be retried after a cap increase. MongoDB Atlas/replica set is required as with existing wallet settlement. Completions below a new cap are not reversed. Zero-coin tasks can still complete.
 
 MongoDB creates the `discover_*` collections/indexes during normal backend startup. Existing database cleanup includes Discover collections; no data is seeded or erased by deployment. Run `npm test` for API coverage. To run transaction/rollback integration tests, set `DISCOVER_TEST_MONGO_URI` to an explicitly designated test replica set. The test allocates and removes its own random `discover_test_*` database, independently of the URI's database path.
+
+
+### Discover admin panel and starter catalog — 1 December 2026
+
+Full administrators now have a **Discover Management** sidebar section with:
+
+- `/admin/discover/programs`: create/edit programs, build daily tasks, publish/unpublish and archive; review enrollment/completion/coins.
+- `/admin/discover/habits`: create/edit habits, verification, units, rewards, goal tags and active visibility; review completions today.
+- `/admin/discover/clubs`: create/edit clubs, capacity, city/goal, active/suspended status, feature toggle and archive.
+- `/admin/discover/analytics`: KPI cards and editable daily user/global Discover coin caps.
+
+These are frontend routes. JSON API requests use the existing `/api/v1` prefix.
+
+The **Add starter catalog** button calls `POST /admin/discover/starter-content` with `{}` after confirmation. It creates missing content with stable IDs: 3 published programs, 3 active habits and 2 public clubs. Existing starter entries, including edited or archived ones, are preserved. It does not create users, activity, memberships or wallet credits. Response:
+
+```json
+{
+  "success": true,
+  "message": "Discover starter content ready",
+  "data": {
+    "created": { "programs": 3, "habits": 3, "clubs": 2 },
+    "skipped": { "programs": 0, "habits": 0, "clubs": 0 }
+  }
+}
+```
+
+On repeated calls `created` is zero and existing entries are counted in `skipped`. Full admin access and the admin write limiter apply. CLI alternative from `backend`: `npm run db:seed:discover` previews; `npm run db:seed:discover -- --execute` creates missing content in the configured database. Production additionally requires `--allow-production`.
+
+A mobile home request without city/goal filters shows published/active catalog entries. Explicit city and goal filters can produce smaller or empty sections. Admin-created drafts remain absent until published. Deploy **both** backend and frontend changes to use the screens and starter endpoint on the hosted app.
+
+## Community milestone posts — 1 December 2026
+
+These endpoints require an existing OTP-verified bearer token. Feed posts are persisted in `communityfeedposts` independently of group chat; `/community/groups/:id/messages` remains the chat API. Existing chat messages are not converted to public posts.
+
+| Method | Route | Description |
+| --- | --- | --- |
+| POST | `/community/feed` | Publish a public post by default; `visibility: group` requires a group |
+| GET | `/community/feed?page=1&limit=50` | Public posts only, newest first |
+| POST | `/community/groups/:id/feed` | Publish to this group; defaults to `visibility: group` |
+| GET | `/community/groups/:id/feed?page=1&limit=50` | Member-only group feed, including public posts associated with that group |
+| GET / POST | `/community/groups/:id/posts` | Alias for the group feed endpoints |
+| GET | `/community/feed?groupId=:id` | Member-only group feed using a query selector |
+
+Create request:
+
+```json
+{
+  "message": "Reached my daily step goal!",
+  "emoji": "🎉",
+  "groupId": "<groupId>",
+  "visibility": "public",
+  "activity": { "type": "steps", "value": 10000, "unit": "steps" },
+  "media": [{ "type": "image", "url": "https://example.com/milestone.jpg" }]
+}
+```
+
+Only `message` is required (trimmed, 1–1,000 characters). Emoji is optional, at most 16 Unicode code points. Supplied `groupId` must exist and the author must be a current member, even for public posts. For group-scoped routes the URL controls group association; a conflicting body groupId is rejected. Private groups only allow `visibility: group`. Group posts never appear in the global public feed. Group archive hides associated posts from global feed; leaving a group revokes access to its feed.
+
+Optional activity supports `steps` → `steps`, `workout` → `mins`, `distance` → `km`, `calories` → `kcal`, with a positive numeric value up to 100,000,000. Steps must be integers. `count`, `min`, `minutes` aliases normalize appropriately. These are user-shared snapshots; they do not verify activity or award wallet points.
+
+Media accepts at most 3 images. JPEG, PNG and WebP base64 data URIs must have valid encoding, matching file signatures and at most 1.5 MiB decoded data per image (4.5 MiB total). Data URIs upload through the existing Cloudinary configuration and persist only the returned HTTPS URL. Upload failure does not save a partial post; Cloudinary errors can return 502/503. HTTPS URLs are accepted without credentials and up to 2,048 characters; explicit unsupported extensions such as SVG/video are rejected. Remote URL contents are not downloaded or MIME-inspected by this API. The overall JSON limit is 7 MiB.
+
+Create returns **201**:
+
+```json
+{
+  "success": true,
+  "message": "Feed post created",
+  "data": {
+    "post": {
+      "id": "<postId>",
+      "userId": "<userId>",
+      "authorName": "Kamlesh Gurjar",
+      "initials": "KG",
+      "color": "#4F46E5",
+      "groupId": "<groupId>",
+      "message": "Reached my daily step goal!",
+      "emoji": "🎉",
+      "visibility": "public",
+      "activity": { "type": "steps", "value": 10000, "unit": "steps" },
+      "media": [{ "type": "image", "url": "https://example.com/milestone.jpg" }],
+      "createdAt": "2026-12-01T05:40:00.000Z"
+    }
+  }
+}
+```
+
+The author name/initials/color are derived on the server. Responses also include legacy Android aliases `name`, `time`, `group`, `kudos: 0`, `comments: 0`. No kudos/comment actions are introduced by this change. List response data is `{ posts: [...], pagination: { page, limit, hasMore, nextPage } }`; default limit is 50, maximum 100. Sorting uses `createdAt` descending with ID descending for ties. Optional fields return `groupId: null`, `activity: null`, `media: []`, `emoji: ""` when absent. List messages are `Community feed fetched` and `Group feed fetched`.
+
+Errors: 400 `VALIDATION_ERROR` for invalid message, activity, visibility, media, malformed/oversized JSON or pagination; 401 `UNAUTHENTICATED`; 403 `FORBIDDEN` for missing group membership; 404 `NOT_FOUND` for missing/archived groups; 429 for the dedicated feed posting limiter (10 posts per user per minute outside dev mode). Successful post creation is followed by a list refresh; POST retries can create another post because this API does not accept an idempotency key.

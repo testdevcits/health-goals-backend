@@ -18,6 +18,7 @@ for(const action of ['join','leave'])router.post(`/clubs/:id/${action}`,redempti
 const admin=express.Router();
 admin.use((req,res,next)=>req.adminRole==='ADMIN'?next():next(new AppError('Full admin access required',403)));
 admin.get('/analytics',wrap(async(req,res)=>successResponse(res,200,'Discover analytics',await service.analytics())));
+admin.post('/starter-content',adminWriteLimiter,wrap(async(req,res)=>successResponse(res,200,'Discover starter content ready',await require('../services/discover-starter.service').seed(req.user.id))));
 admin.get('/settings',wrap(async(req,res)=>successResponse(res,200,'Discover coin caps',await service.settings())));
 admin.patch('/settings',adminWriteLimiter,wrap(async(req,res)=>successResponse(res,200,'Discover coin caps updated',await service.updateSettings(req.body,req.user.id))));
 for(const kind of ['programs','habits','clubs']){

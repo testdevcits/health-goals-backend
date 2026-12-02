@@ -36,5 +36,6 @@ const uploadImage = async (dataUri, publicId, label) => {
 const safeId = value => String(value).replace(/[^a-zA-Z0-9_-]/g, '');
 const uploadProfileImage = (dataUri, userId) => uploadImage(dataUri, `user-${safeId(userId)}`, 'Profile');
 const uploadGroupImage = (dataUri, groupId) => uploadImage(dataUri, `group-${safeId(groupId)}`, 'Group');
+const uploadFeedImage = (dataUri, postId) => uploadImage(dataUri, `feed-${safeId(postId)}`, 'Feed');
 
-module.exports = { uploadProfileImage, uploadGroupImage };
+module.exports = { uploadProfileImage, uploadGroupImage, uploadFeedImage };

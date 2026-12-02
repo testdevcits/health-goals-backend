@@ -46,9 +46,17 @@ const redemptionLimiter = createLimiter({
   message: 'Too many redemption requests. Please try again later.'
 });
 
+const communityPostLimiter = createLimiter({
+  keyGenerator: req => req.user?.id ? `feed:${req.user.id}` : ipKeyGenerator(req.ip || ''),
+  windowMs: 60 * 1000,
+  max: 10,
+  message: 'Too many feed posts. Please try again shortly.'
+});
+
 module.exports = {
   authLimiter,
   adminWriteLimiter,
   syncLimiter,
-  redemptionLimiter
+  redemptionLimiter,
+  communityPostLimiter
 };

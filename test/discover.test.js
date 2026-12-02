@@ -88,4 +88,14 @@ test('Discover API auth, programs, verified rewards, habits, clubs and caps',asy
  const before=await wallet.findWallet(other.id);
  await assert.rejects(service.complete('habit',hid,other.id,null,{...manual,activityDate:'2020-01-01'}),/today/);
  assert.equal((await wallet.findWallet(other.id)).availablePoints,before.availablePoints);
+ assert.equal((await request('/admin/discover/starter-content','POST',{})).status,403);
+ const starter=await request('/admin/discover/starter-content','POST',{},admin);
+ assert.equal(starter.status,200);assert.deepEqual(starter.data.created,{programs:3,habits:3,clubs:2});
+ const starterId='starter-daily-walking-7d';
+ assert.equal((await request(`/admin/discover/programs/${starterId}`,'PATCH',{title:'Our edited starter'},admin)).status,200);
+ const repeated=await request('/admin/discover/starter-content','POST',{},admin);
+ assert.deepEqual(repeated.data.created,{programs:0,habits:0,clubs:0});
+ assert.equal((await request(`/discover/programs/${starterId}`)).data.title,'Our edited starter');
+ const feed=(await request('/discover/home')).data;
+ assert.ok(feed.programs.length>=3);assert.ok(feed.quickHabits.length>=3);assert.ok(feed.publicGroups.length>=2);
 });

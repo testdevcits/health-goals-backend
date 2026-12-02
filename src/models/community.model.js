@@ -118,23 +118,19 @@ async function deleteGroup(id,leaderId){
 async function getGroup(id,userId){let row=await findGroup(id);if(!row)throw new AppError('Group not found',404);if(env.useMongoDB)await row.populate([{path:'createdBy',select:'name publicId'},{path:'members.userId',select:'name'}]);const members=row.members||[];if(row.isPrivate&&!members.some(m=>idOf(m.userId||m)===String(userId)))throw new AppError('Join this private group to view it',403);return groupDto(row,userId);}
 async function postMessage(id,userId,message){const group=await findGroup(id);if(!group)throw new AppError('Group not found',404);if(!(group.members||[]).some(m=>idOf(m.userId||m)===String(userId)))throw new AppError('Join the group before posting',403);const author=await require('./user.model').findUserById(userId);if(env.useMongoDB)return messageDto(await Message.create({groupId:id,userId,message}),{id:userId,name:author?.name});const row={id:crypto.randomUUID(),groupId:id,userId,message,created_at:new Date().toISOString()};memoryMessages.push(row);return messageDto(row,{id:userId,name:author?.name});}
 async function listMessages(id,userId){const group=await findGroup(id);if(!group)throw new AppError('Group not found',404);if(!(group.members||[]).some(m=>idOf(m.userId||m)===String(userId)))throw new AppError('Join the group before viewing its chat',403);let rows=env.useMongoDB?await Message.find({groupId:id}).sort({createdAt:1}).limit(100).populate('userId','name').lean():memoryMessages.filter(m=>String(m.groupId)===String(id)).slice(-100);return rows.map(r=>messageDto(r,{id:idOf(r.userId),name:r.userId?.name||r.name}));}
-async function listFeed(userId){
- const groups=await listGroups(userId);const ids=groups.map(g=>g.id);let rows=[];
- if(env.useMongoDB){rows=await Message.find({groupId:{$in:ids}}).sort({createdAt:-1}).limit(50).populate('userId','name').populate('groupId','name emoji').lean();}
- else rows=memoryMessages.filter(m=>ids.includes(String(m.groupId))).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,50).map(m=>({...m,groupId:memoryGroups.find(g=>String(g.id)===String(m.groupId))}));
- return rows.map(row=>({id:idOf(row),name:row.userId?.name||row.name||'Member',initials:(row.userId?.name||row.name||'M').split(/\s+/).map(x=>x[0]).slice(0,2).join('').toUpperCase(),group:row.groupId?.name||'Group',time:row.createdAt||row.created_at,message:row.message,emoji:row.groupId?.emoji||'💬',color:'#00C6A2',kudos:0,comments:0}));
-}
+async function listFeed(userId){return (await require('../services/community-feed.service').list(userId)).posts;}
+
 async function createChallenge(userId,input){const row={...input,createdBy:userId,participants:[userId],status:new Date(input.endsAt)>new Date()?'ACTIVE':'ENDED'};return env.useMongoDB?challengeDto(await Challenge.create(row)):(()=>{const item={...row,id:crypto.randomUUID(),createdAt:new Date().toISOString()};memoryChallenges.unshift(item);return challengeDto(item);})();}
 async function listChallenges(userId,groupId=null,now=new Date()) {
  let membershipStart=null;
  if(groupId){const group=await findGroup(groupId);if(!group)throw new AppError('Group not found',404);if(!(group.members||[]).some(member=>idOf(member.userId||member)===String(userId)))throw new AppError('Join the group to view its challenges',403);membershipStart=memberJoinedAt(group,userId);}
- const query=groupId?{groupId}:{status:'ACTIVE',groupId:null,endsAt:{$gt:now}};
+ const query=groupId?{groupId}:{status:{$in:['ACTIVE','ENDED']},groupId:null};
  const rows=env.useMongoDB?await Challenge.aggregate([
   {$match:query},
   {$addFields:{participantCount:{$size:{$ifNull:['$participants',[]]}},joined:{$in:[new mongoose.Types.ObjectId(userId),{$ifNull:['$participants',[]]}]}}},
   {$project:{title:1,description:1,metricType:1,targetValue:1,startsAt:1,endsAt:1,groupId:1,rewardPoints:1,status:1,participantCount:1,joined:1}},
   {$sort:{startsAt:1}},
- ]):memoryChallenges.filter(x=>groupId?String(x.groupId)===String(groupId):x.status==='ACTIVE'&&!x.groupId&&new Date(x.endsAt)>now);
+ ]):memoryChallenges.filter(x=>groupId?String(x.groupId)===String(groupId):['ACTIVE','ENDED'].includes(x.status)&&!x.groupId);
  const health=require('./health.model'),joinedRows=rows.filter(row=>row.joined??(row.participants||[]).some(person=>idOf(person)===String(userId)));
  const challengeStart=joinedRows.length?Math.min(...joinedRows.map(row=>+new Date(row.startsAt))):+now;
  const start=joinedRows.length?new Date(Math.max(challengeStart,membershipStart?+membershipStart:-Infinity)):now;
