@@ -78,6 +78,40 @@ function attachChatGateway(io) {
       acknowledge(callback, { ok: true });
     });
 
+    // Fetch personalized challenge state through the same model as HTTP.
+    socket.on('group:challenges', async (payload = {}, callback) => {
+      try {
+        const groupId = String(payload.groupId || '').trim();
+        const user = await verifyMembership(groupId);
+        const challenges = await community.listChallenges(user.id, groupId);
+        acknowledge(callback, { ok: true, challenges });
+      } catch (error) { acknowledge(callback, publicError(error)); }
+    });
+
+    socket.on('group:challenge:create', async (payload = {}, callback) => {
+      try {
+        const groupId = String(payload.groupId || '').trim();
+        const user = await verifyMembership(groupId);
+        const challenge = await require('../services/community-challenge.service').createChallenge(user.id, payload, groupId);
+        // Clients refetch their own joined/progress fields after this notification.
+        io.to(groupRoom(groupId)).emit('group:challenges:updated', { groupId });
+        acknowledge(callback, { ok: true, challenge });
+      } catch (error) { acknowledge(callback, publicError(error)); }
+    });
+
+    socket.on('group:challenge:join', async (payload = {}, callback) => {
+      try {
+        const groupId = String(payload.groupId || '').trim();
+        const user = await verifyMembership(groupId);
+        const challengeId = String(payload.challengeId || '').trim();
+        const row = await community.findChallenge(challengeId);
+        if (!row || String(row.groupId) !== groupId) throw new AppError('Group challenge not found', 404);
+        const challenge = await community.joinChallenge(challengeId, user.id);
+        io.to(groupRoom(groupId)).emit('group:challenges:updated', { groupId });
+        acknowledge(callback, { ok: true, challenge });
+      } catch (error) { acknowledge(callback, publicError(error)); }
+    });
+
     socket.on('group:send', async (payload = {}, callback) => {
       try {
         const groupId = String(payload.groupId || '').trim();

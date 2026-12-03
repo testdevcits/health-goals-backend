@@ -4,6 +4,7 @@ const { Server } = require('socket.io');
 const env = require('./config/env');
 const corsOptions = require('./config/cors');
 const { connectDatabase, disconnectDatabase } = require('./config/database');
+const { setIo } = require('./socket/io-instance');
 const { attachChatGateway } = require('./socket/chat.gateway');
 
 async function startSocketServer() {
@@ -16,6 +17,7 @@ async function startSocketServer() {
     serveClient: false,
     maxHttpBufferSize: 1000000
   });
+  setIo(io);
   attachChatGateway(io);
   server.listen(env.port, () => console.log(`Health App chat server running on port ${env.port}`));
   server.on('error', async (error) => {

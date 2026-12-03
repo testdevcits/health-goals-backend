@@ -1,4 +1,5 @@
 const env = require('../config/env');
+const { matchesMetric } = require('./workout-category-filter');
 const health = require('../models/health.model');
 const { buildQuery } = require('./admin-query.service');
 const { dayKey } = require('./daily-rules');
@@ -22,7 +23,7 @@ async function chart(userId, params = {}) {
   }
   const groups = new Map();
   for (const row of await health.listAdmin()) {
-    if (String(row.userId) !== userId || row.deleted || params.metricType && row.metricType !== params.metricType) continue;
+    if (String(row.userId) !== userId || row.deleted || !matchesMetric(row, params.metricType)) continue;
     const timestamp = new Date(row.recordedAt);
     if (query.recordedAt?.$gte && timestamp < query.recordedAt.$gte || query.recordedAt?.$lte && timestamp > query.recordedAt.$lte) continue;
     const day = dayKey(timestamp), key = JSON.stringify([day, row.metricType, row.unit, row.metadata?.component]);

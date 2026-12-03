@@ -120,11 +120,12 @@ async function postMessage(id,userId,message){const group=await findGroup(id);if
 async function listMessages(id,userId){const group=await findGroup(id);if(!group)throw new AppError('Group not found',404);if(!(group.members||[]).some(m=>idOf(m.userId||m)===String(userId)))throw new AppError('Join the group before viewing its chat',403);let rows=env.useMongoDB?await Message.find({groupId:id}).sort({createdAt:1}).limit(100).populate('userId','name').lean():memoryMessages.filter(m=>String(m.groupId)===String(id)).slice(-100);return rows.map(r=>messageDto(r,{id:idOf(r.userId),name:r.userId?.name||r.name}));}
 async function listFeed(userId){return (await require('../services/community-feed.service').list(userId)).posts;}
 
-async function createChallenge(userId,input){const row={...input,createdBy:userId,participants:[userId],status:new Date(input.endsAt)>new Date()?'ACTIVE':'ENDED'};return env.useMongoDB?challengeDto(await Challenge.create(row)):(()=>{const item={...row,id:crypto.randomUUID(),createdAt:new Date().toISOString()};memoryChallenges.unshift(item);return challengeDto(item);})();}
+async function createChallenge(userId,input){const row={...input,createdBy:userId,participants:[userId],status:new Date(input.endsAt)>new Date()?'ACTIVE':'ENDED'};return env.useMongoDB?challengeDto({...((await Challenge.create(row)).toObject()),joined:true}):(()=>{const item={...row,id:crypto.randomUUID(),createdAt:new Date().toISOString()};memoryChallenges.unshift(item);return challengeDto({...item,joined:true});})();}
 async function listChallenges(userId,groupId=null,now=new Date()) {
  let membershipStart=null;
  if(groupId){const group=await findGroup(groupId);if(!group)throw new AppError('Group not found',404);if(!(group.members||[]).some(member=>idOf(member.userId||member)===String(userId)))throw new AppError('Join the group to view its challenges',403);membershipStart=memberJoinedAt(group,userId);}
- const query=groupId?{groupId}:{status:{$in:['ACTIVE','ENDED']},groupId:null};
+ // Mongoose does not cast aggregation pipeline values to schema types.
+ const query=groupId?{groupId:env.useMongoDB?new mongoose.Types.ObjectId(groupId):groupId}:{status:{$in:['ACTIVE','ENDED']},groupId:null};
  const rows=env.useMongoDB?await Challenge.aggregate([
   {$match:query},
   {$addFields:{participantCount:{$size:{$ifNull:['$participants',[]]}},joined:{$in:[new mongoose.Types.ObjectId(userId),{$ifNull:['$participants',[]]}]}}},

@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { workoutCategory, matchesMetric } = require('./workout-category-filter');
 const env = require('../config/env');
 const users = require('../models/user.model');
 const health = require('../models/health.model');
@@ -33,7 +34,10 @@ function buildQuery(kind, params = {}) {
   }
   if (params.metricType) {
     if (typeof params.metricType !== 'string' || params.metricType.length>40) throw new AppError('Invalid metric',400);
-    query.metricType = params.metricType;
+    const activityType = kind === 'records' ? workoutCategory(params.metricType) : null;
+    if (activityType) {
+      query.$and = [{ $or: [{ metricType: 'workout', activityType }, { metricType: activityType }] }];
+    } else query.metricType = params.metricType;
   }
   if (kind === 'records' && params.source) {
     if (typeof params.source !== 'string' || params.source.length > 80) throw new AppError('Invalid record source',400);
@@ -129,7 +133,7 @@ async function list(kind, params = {}) {
     const q=String(params.q || '').trim().toLowerCase();
     const allUsers=kind==='records'&&q?await users.listUsers():[];
     const userById=new Map(allUsers.map(user=>[String(user.id),user]));
-    const rows=(await config.read()).filter(row => (!params.userId || String(row.userId)===params.userId) && (!params.status || row.status===params.status) && (!params.metricType || row.metricType===params.metricType) && (kind!=='records'||!params.source||row.source===params.source) && (kind !== 'devices' || ((!params.platform || row.platform===params.platform) && (!params.model || row.model===params.model))) &&
+    const rows=(await config.read()).filter(row => (!params.userId || String(row.userId)===params.userId) && (!params.status || row.status===params.status) && matchesMetric(row, params.metricType) && (kind!=='records'||!params.source||row.source===params.source) && (kind !== 'devices' || ((!params.platform || row.platform===params.platform) && (!params.model || row.model===params.model))) &&
       (kind !== 'users' || (!params.gender || row.gender===params.gender) && inAgeRange(row.birthDate||row.birth_date,params.minAge,params.maxAge) && inNumericRange(row.weightKg??row.weight_kg,params.minWeightKg,params.maxWeightKg) && inNumericRange(row.heightCm??row.height_cm,params.minHeightCm,params.maxHeightCm)) &&
       (!q || [...config.fields,'id','userId'].some(f=>String(row[f] || '').toLowerCase().includes(q)) || (kind==='records'&&(String(row.metricType||'').replaceAll('_',' ').toLowerCase().includes(q)||[userById.get(String(row.userId))?.name,userById.get(String(row.userId))?.email,userById.get(String(row.userId))?.publicId].some(value=>String(value||'').toLowerCase().includes(q))))) &&
       (!query[config.time]?.$gte || new Date(row[config.time])>=query[config.time].$gte) && (!query[config.time]?.$lte || new Date(row[config.time])<=query[config.time].$lte))
